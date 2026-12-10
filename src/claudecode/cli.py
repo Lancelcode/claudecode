@@ -49,6 +49,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Allow file inspection while blocking file writes.",
     )
     parser.add_argument(
+        "--max-tool-rounds",
+        type=int,
+        default=agent.MAX_ITERATIONS,
+        metavar="COUNT",
+        help=f"Maximum tool-use rounds before a final answer (default: {agent.MAX_ITERATIONS}).",
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         help="Enable debug logging.",
@@ -70,6 +77,8 @@ def main() -> None:
 
     parser = build_parser()
     args = parser.parse_args()
+    if args.max_tool_rounds < 1:
+        parser.error("--max-tool-rounds must be at least 1.")
 
     prompt = args.prompt
     if args.review_diff:
@@ -99,6 +108,7 @@ def main() -> None:
         result = agent.run(
             prompt=prompt, client=client, model=args.model,
             read_only=args.read_only or args.review_diff,
+            max_tool_rounds=args.max_tool_rounds,
         )
         print(result)
     except RuntimeError as exc:

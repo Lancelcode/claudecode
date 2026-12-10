@@ -16,13 +16,16 @@ logger = logging.getLogger(__name__)
 MAX_ITERATIONS = 20
 
 
-def run(prompt: str, client: OpenAI, model: str, *, read_only: bool = False) -> str:
+def run(
+    prompt: str, client: OpenAI, model: str, *,
+    read_only: bool = False, max_tool_rounds: int = MAX_ITERATIONS,
+) -> str:
     """
     Run the agent loop for a given prompt.
 
     Sends the prompt to the model, executes any tool calls the model requests,
     feeds the results back, and repeats until the model returns a plain text
-    response (no more tool calls) or we hit MAX_ITERATIONS.
+    response (no more tool calls) or we hit the tool-round limit.
 
     Returns the final text response.
     """
@@ -32,7 +35,9 @@ def run(prompt: str, client: OpenAI, model: str, *, read_only: bool = False) -> 
         if not read_only or schema["function"]["name"] != "write_file"
     ]
 
-    for iteration in range(MAX_ITERATIONS):
+    if max_tool_rounds < 1:
+        raise ValueError("max_tool_rounds must be at least 1.")
+    for iteration in range(max_tool_rounds + 1):
         logger.debug("Agent iteration %d — sending %d messages", iteration + 1, len(messages))
 
         response = client.chat.completions.create(
@@ -51,6 +56,8 @@ def run(prompt: str, client: OpenAI, model: str, *, read_only: bool = False) -> 
         if not message.tool_calls:
             logger.debug("Agent finished after %d iteration(s)", iteration + 1)
             return message.content or ""
+        if iteration == max_tool_rounds:
+            break
 
         # Append the assistant turn (with tool_calls) to the history.
         messages.append(message.model_dump(exclude_unset=True))
@@ -78,5 +85,5 @@ def run(prompt: str, client: OpenAI, model: str, *, read_only: bool = False) -> 
             )
 
     raise RuntimeError(
-        f"Agent exceeded the maximum of {MAX_ITERATIONS} iterations without a final response."
+        f"Agent reached the limit of {max_tool_rounds} tool rounds without a final response."
     )
