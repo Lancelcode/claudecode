@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import sys
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +26,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "path": {
                         "type": "string",
                         "description": "Absolute or relative path to the file.",
-                    }
+                    },
+                    "start_line": {"type": "integer", "description": "First line, inclusive, starting at 1."},
+                    "end_line": {"type": "integer", "description": "Last line, inclusive."},
                 },
                 "required": ["path"],
             },
@@ -81,14 +85,19 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
 # Tool implementations
 # ---------------------------------------------------------------------------
 
-def read_file(path: str) -> str:
+def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> str:
+    if not 1 <= start_line <= sys.maxsize or (
+        end_line is not None and not start_line <= end_line <= sys.maxsize
+    ):
+        return "Error: line numbers must be positive and end_line must be at least start_line."
     file = Path(path)
     if not file.exists():
         return f"Error: file not found: {path}"
     if not file.is_file():
         return f"Error: path is not a file: {path}"
     try:
-        content = file.read_text(encoding="utf-8")
+        with file.open(encoding="utf-8") as stream:
+            content = "".join(islice(stream, start_line - 1, end_line))
         logger.debug("read_file: read %d chars from %s", len(content), path)
         return content
     except OSError as exc:
@@ -159,6 +168,8 @@ def execute(name: str, arguments: Any) -> str:
             return f"Error: unexpected tool argument '{key}'."
         if properties[key]["type"] == "string" and not isinstance(value, str):
             return f"Error: tool argument '{key}' must be a string."
+        if properties[key]["type"] == "integer" and type(value) is not int:
+            return f"Error: tool argument '{key}' must be an integer."
 
     logger.info("Executing tool: %s", name)
     return fn(**arguments)
