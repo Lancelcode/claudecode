@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 MAX_ITERATIONS = 20
 
 
-def run(prompt: str, client: OpenAI, model: str) -> str:
+def run(prompt: str, client: OpenAI, model: str, *, read_only: bool = False) -> str:
     """
     Run the agent loop for a given prompt.
 
@@ -27,6 +27,10 @@ def run(prompt: str, client: OpenAI, model: str) -> str:
     Returns the final text response.
     """
     messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
+    available_tools = [
+        schema for schema in tools.TOOL_SCHEMAS
+        if not read_only or schema["function"]["name"] != "write_file"
+    ]
 
     for iteration in range(MAX_ITERATIONS):
         logger.debug("Agent iteration %d — sending %d messages", iteration + 1, len(messages))
@@ -34,7 +38,7 @@ def run(prompt: str, client: OpenAI, model: str) -> str:
         response = client.chat.completions.create(
             model=model,
             messages=messages,
-            tools=tools.TOOL_SCHEMAS,
+            tools=available_tools,
             tool_choice="auto",
         )
 
@@ -60,7 +64,10 @@ def run(prompt: str, client: OpenAI, model: str) -> str:
                 result = f"Error: could not parse tool arguments: {exc}"
                 logger.warning("Bad tool arguments for %s: %s", name, exc)
             else:
-                result = tools.execute(name, arguments)
+                if read_only and name == "write_file":
+                    result = "Error: file writes are disabled in read-only mode."
+                else:
+                    result = tools.execute(name, arguments)
 
             messages.append(
                 {

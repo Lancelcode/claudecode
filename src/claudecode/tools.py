@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
@@ -136,12 +135,30 @@ _DISPATCH: dict[str, Any] = {
     "write_file": write_file,
     "list_dir": list_dir,
 }
+_PARAMETERS = {
+    schema["function"]["name"]: schema["function"]["parameters"]
+    for schema in TOOL_SCHEMAS
+}
 
 
-def execute(name: str, arguments: dict[str, Any]) -> str:
+def execute(name: str, arguments: Any) -> str:
     """Execute a tool by name and return its string result."""
     fn = _DISPATCH.get(name)
     if fn is None:
         return f"Error: unknown tool '{name}'"
-    logger.info("Executing tool: %s(%s)", name, arguments)
+    if not isinstance(arguments, dict):
+        return "Error: tool arguments must be a JSON object."
+
+    parameters = _PARAMETERS[name]
+    properties = parameters["properties"]
+    for key in parameters["required"]:
+        if key not in arguments:
+            return f"Error: missing required tool argument '{key}'."
+    for key, value in arguments.items():
+        if key not in properties:
+            return f"Error: unexpected tool argument '{key}'."
+        if properties[key]["type"] == "string" and not isinstance(value, str):
+            return f"Error: tool argument '{key}' must be a string."
+
+    logger.info("Executing tool: %s", name)
     return fn(**arguments)

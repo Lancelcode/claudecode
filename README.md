@@ -39,6 +39,7 @@ uv sync
 ```sh
 uv run claudecode --prompt "What files are in the current directory?"
 uv run claudecode --prompt "Read main.py and explain what it does"
+uv run claudecode --read-only --prompt "Review main.py and summarize potential bugs"
 uv run claudecode --prompt "Create a hello.py file that prints Hello, world"
 ```
 
@@ -46,11 +47,25 @@ uv run claudecode --prompt "Create a hello.py file that prints Hello, world"
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-p`, `--prompt` | *(required)* | The prompt to send |
+| `-p`, `--prompt` | required unless reviewing a diff | The prompt to send or additional instructions for a diff review |
 | `--model` | `anthropic/claude-haiku-4-5` | Any OpenRouter model string |
+| `--read-only` | off | Allow file reads and directory listings while rejecting file writes |
+| `--review-diff` | off | Review a Git diff from standard input in read-only mode |
 | `--debug` | off | Print debug logs to stderr |
 
 The model can also be set via the `CLAUDE_CODE_MODEL` env variable.
+
+### Review Git changes
+
+```sh
+# Review staged changes
+git diff --staged | uv run claudecode --review-diff
+
+# Focus the review of unstaged changes
+git diff | uv run claudecode --review-diff -p "Focus on backward compatibility"
+```
+
+The CLI sends the supplied diff to the configured model and can read nearby files for context.
 
 ## Project structure
 
