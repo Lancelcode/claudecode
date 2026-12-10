@@ -96,10 +96,12 @@ def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> st
     if not file.is_file():
         return f"Error: path is not a file: {path}"
     try:
-        with file.open(encoding="utf-8") as stream:
+        with file.open(encoding="utf-8-sig") as stream:
             content = "".join(islice(stream, start_line - 1, end_line))
         logger.debug("read_file: read %d chars from %s", len(content), path)
         return content
+    except UnicodeDecodeError:
+        return f"Error: file is not valid UTF-8 text: {path}"
     except OSError as exc:
         return f"Error reading file: {exc}"
 
@@ -107,10 +109,13 @@ def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> st
 def write_file(path: str, content: str) -> str:
     file = Path(path)
     try:
+        content.encode("utf-8")  # Validate before opening an existing file for writing.
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(content, encoding="utf-8")
         logger.debug("write_file: wrote %d chars to %s", len(content), path)
         return f"Successfully wrote {len(content)} characters to {path}"
+    except UnicodeEncodeError:
+        return f"Error: content cannot be encoded as UTF-8: {path}"
     except OSError as exc:
         return f"Error writing file: {exc}"
 
