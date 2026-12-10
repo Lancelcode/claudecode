@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-import os
+import sys
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "path": {
                         "type": "string",
                         "description": "Absolute or relative path to the file.",
-                    }
+                    },
+                    "start_line": {"type": "integer", "description": "First line, inclusive, starting at 1."},
+                    "end_line": {"type": "integer", "description": "Last line, inclusive."},
                 },
                 "required": ["path"],
             },
@@ -82,16 +85,23 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
 # Tool implementations
 # ---------------------------------------------------------------------------
 
-def read_file(path: str) -> str:
+def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> str:
+    if not 1 <= start_line <= sys.maxsize or (
+        end_line is not None and not start_line <= end_line <= sys.maxsize
+    ):
+        return "Error: line numbers must be positive and end_line must be at least start_line."
     file = Path(path)
     if not file.exists():
         return f"Error: file not found: {path}"
     if not file.is_file():
         return f"Error: path is not a file: {path}"
     try:
-        content = file.read_text(encoding="utf-8")
+        with file.open(encoding="utf-8-sig") as stream:
+            content = "".join(islice(stream, start_line - 1, end_line))
         logger.debug("read_file: read %d chars from %s", len(content), path)
         return content
+    except UnicodeDecodeError:
+        return f"Error: file is not valid UTF-8 text: {path}"
     except OSError as exc:
         return f"Error reading file: {exc}"
 
@@ -99,10 +109,13 @@ def read_file(path: str) -> str:
 def write_file(path: str, content: str) -> str:
     file = Path(path)
     try:
+        content.encode("utf-8")  # Validate before opening an existing file for writing.
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(content, encoding="utf-8")
         logger.debug("write_file: wrote %d chars to %s", len(content), path)
         return f"Successfully wrote {len(content)} characters to {path}"
+    except UnicodeEncodeError:
+        return f"Error: content cannot be encoded as UTF-8: {path}"
     except OSError as exc:
         return f"Error writing file: {exc}"
 
@@ -136,12 +149,32 @@ _DISPATCH: dict[str, Any] = {
     "write_file": write_file,
     "list_dir": list_dir,
 }
+_PARAMETERS = {
+    schema["function"]["name"]: schema["function"]["parameters"]
+    for schema in TOOL_SCHEMAS
+}
 
 
-def execute(name: str, arguments: dict[str, Any]) -> str:
+def execute(name: str, arguments: Any) -> str:
     """Execute a tool by name and return its string result."""
     fn = _DISPATCH.get(name)
     if fn is None:
         return f"Error: unknown tool '{name}'"
-    logger.info("Executing tool: %s(%s)", name, arguments)
+    if not isinstance(arguments, dict):
+        return "Error: tool arguments must be a JSON object."
+
+    parameters = _PARAMETERS[name]
+    properties = parameters["properties"]
+    for key in parameters["required"]:
+        if key not in arguments:
+            return f"Error: missing required tool argument '{key}'."
+    for key, value in arguments.items():
+        if key not in properties:
+            return f"Error: unexpected tool argument '{key}'."
+        if properties[key]["type"] == "string" and not isinstance(value, str):
+            return f"Error: tool argument '{key}' must be a string."
+        if properties[key]["type"] == "integer" and type(value) is not int:
+            return f"Error: tool argument '{key}' must be an integer."
+
+    logger.info("Executing tool: %s", name)
     return fn(**arguments)
