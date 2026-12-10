@@ -19,6 +19,7 @@ MAX_ITERATIONS = 20
 def run(
     prompt: str, client: OpenAI, model: str, *,
     read_only: bool = False, max_tool_rounds: int = MAX_ITERATIONS,
+    use_tools: bool = True,
 ) -> str:
     """
     Run the agent loop for a given prompt.
@@ -34,23 +35,26 @@ def run(
         schema for schema in tools.TOOL_SCHEMAS
         if not read_only or schema["function"]["name"] != "write_file"
     ]
+    tool_options = {"tools": available_tools, "tool_choice": "auto"} if use_tools else {}
 
     if max_tool_rounds < 1:
         raise ValueError("max_tool_rounds must be at least 1.")
-    for iteration in range(max_tool_rounds + 1):
+    completion_count = max_tool_rounds + 1 if use_tools else 1
+    for iteration in range(completion_count):
         logger.debug("Agent iteration %d — sending %d messages", iteration + 1, len(messages))
 
         response = client.chat.completions.create(
             model=model,
             messages=messages,
-            tools=available_tools,
-            tool_choice="auto",
+            **tool_options,
         )
 
         if not response.choices:
             raise RuntimeError("LLM returned an empty response.")
 
         message = response.choices[0].message
+        if message.tool_calls and not use_tools:
+            raise RuntimeError("The model requested a tool while tools were disabled.")
 
         # No tool calls → the model is done; return its text.
         if not message.tool_calls:

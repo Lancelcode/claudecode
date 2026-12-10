@@ -51,6 +51,12 @@ uv run claudecode --prompt "Create a hello.py file that prints Hello, world"
 | `--model` | `anthropic/claude-haiku-4-5` | Any OpenRouter model string |
 | `--read-only` | off | Allow file reads and directory listings while rejecting file writes |
 | `--review-diff` | off | Review a Git diff from standard input in read-only mode |
+| `--prompt-file PATH` | unset | Load a UTF-8 prompt or review instructions from a file |
+| `--no-tools` | off | Run without local filesystem tools |
+| `--max-tool-rounds COUNT` | 20 | Set the maximum number of tool rounds |
+| `-C PATH`, `--directory PATH` | current directory | Set the working directory for relative tool paths |
+| `--json` | off | Output one JSON object with `model` and `response` fields |
+| `--version` | | Print the installed version |
 | `--debug` | off | Print debug logs to stderr |
 
 The model can also be set via the `CLAUDE_CODE_MODEL` env variable.
@@ -66,6 +72,15 @@ git diff | uv run claudecode --review-diff -p "Focus on backward compatibility"
 ```
 
 The CLI sends the supplied diff to the configured model and can read nearby files for context.
+Use `--no-tools` to send only the diff and review instructions. Use `-p -` to pipe a
+prompt into a regular session, or use `--prompt-file` for review instructions when
+stdin carries the diff. Relative prompt-file paths are resolved from the directory
+where you invoke the CLI. The `-C` option changes the working directory for tool calls.
+
+```sh
+git -C ../project diff --staged | uv run claudecode --review-diff -C ../project \
+  --prompt-file review.md --max-tool-rounds 3 --json
+```
 
 ## Project structure
 
@@ -83,7 +98,7 @@ pyproject.toml  # Dependencies and `claudecode` entry point
 
 | Tool | What it does |
 |------|-------------|
-| `read_file` | Read a file and return its contents |
+| `read_file` | Read UTF-8 text with optional inclusive, one-based line bounds |
 | `write_file` | Write (or overwrite) a file, creating parent dirs as needed |
 | `list_dir` | List the contents of a directory |
 
